@@ -1,0 +1,339 @@
+<index.html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>武将バトルシミュレーター（学習用MVP）</title>
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --card: #ffffff;
+      --text: #1f2937;
+      --sub: #6b7280;
+      --accent: #b91c1c;
+      --accent-hover: #991b1b;
+      --border: #e5e7eb;
+      --win: #047857;
+      --lose: #b91c1c;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 16px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .container { max-width: 680px; margin: 0 auto; }
+    h1 { font-size: 1.35rem; margin: 0 0 4px; }
+    .subtitle { font-size: 0.85rem; color: var(--sub); margin: 0 0 16px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      margin-bottom: 14px;
+    }
+    .section-title { font-size: 0.95rem; font-weight: bold; margin: 0 0 10px; }
+    .unit-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 10px;
+    }
+    .unit-btn {
+      text-align: left;
+      background: #fff;
+      border: 2px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      cursor: pointer;
+      transition: border-color 0.15s;
+    }
+    .unit-btn:hover { border-color: var(--accent); }
+    .unit-name { font-weight: bold; font-size: 1rem; }
+    .badge {
+      display: inline-block;
+      font-size: 0.75rem;
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: #fee2e2;
+      color: var(--accent);
+      margin-left: 4px;
+    }
+    .stats { font-size: 0.8rem; color: var(--sub); margin-top: 4px; }
+    .battle-arena {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+    .fighter {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      background: #fafafa;
+    }
+    .hp-bar-bg {
+      width: 100%;
+      height: 10px;
+      background: #e5e7eb;
+      border-radius: 5px;
+      overflow: hidden;
+      margin: 6px 0;
+    }
+    .hp-bar {
+      height: 100%;
+      background: #10b981;
+      transition: width 0.25s;
+    }
+    .hp-bar.low { background: #ef4444; }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .btn {
+      padding: 10px 16px;
+      border: none;
+      border-radius: 6px;
+      font-weight: bold;
+      cursor: pointer;
+      font-size: 0.95rem;
+    }
+    .btn-primary { background: var(--accent); color: #fff; }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-primary:disabled { background: #9ca3af; cursor: not-allowed; }
+    .btn-secondary { background: #e5e7eb; color: var(--text); }
+    .log-box {
+      background: #111827;
+      color: #f9fafb;
+      border-radius: 8px;
+      padding: 12px;
+      height: 180px;
+      overflow-y: auto;
+      font-size: 0.85rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .log-line { margin: 0 0 6px; }
+    .log-crit { color: #fbbf24; font-weight: bold; }
+    .log-win { color: #34d399; font-weight: bold; }
+    .log-lose { color: #f87171; font-weight: bold; }
+    .hidden { display: none; }
+    .note { font-size: 0.78rem; color: var(--sub); margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>武将バトルシミュレーター（第1段階 MVP）</h1>
+    <p class="subtitle">3すくみ：騎馬 ＞ 弓 ＞ 槍 ＞ 騎馬（有利1.5倍 / 不利0.7倍）</p>
+
+    <!-- ① 武将選択エリア -->
+    <div id="select-screen" class="card">
+      <div class="section-title">1. 出陣する武将を選んでください（相手はランダムで登場）</div>
+      <div id="unit-list" class="unit-grid"></div>
+      <p class="note">※完全ローカル動作（外部通信・データ保存なし）</p>
+    </div>
+
+    <!-- ② バトルエリア -->
+    <div id="battle-screen" class="card hidden">
+      <div class="section-title" id="turn-label">ターン 1</div>
+      <div class="battle-arena">
+        <div class="fighter" id="player-box"></div>
+        <div class="fighter" id="enemy-box"></div>
+      </div>
+      <div class="actions">
+        <button id="attack-btn" class="btn btn-primary">通常攻撃する</button>
+        <button id="reset-btn" class="btn btn-secondary">武将を選び直す</button>
+      </div>
+    </div>
+
+    <!-- ③ バトルログエリア -->
+    <div id="log-screen" class="card hidden">
+      <div class="section-title">戦闘ログ（計算結果の確認用）</div>
+      <div id="battle-log" class="log-box"></div>
+    </div>
+  </div>
+
+  <script>
+    // =====================================================================
+    // 【層1：マスタデータ層】 Oracle DB の「マスタテーブル」に相当
+    // =====================================================================
+
+    // 武将マスタ (M_UNIT)
+    const M_UNIT = [
+	{ unitId: "U04", name: "川崎貴司", type: "素手",   maxHp: 100, atk: 32, def: 12, critRate: 0.25 },
+      { unitId: "U01", name: "織田信長", type: "弓",   maxHp: 100, atk: 32, def: 12, critRate: 0.25 },
+      { unitId: "U02", name: "武田信玄", type: "騎馬", maxHp: 120, atk: 35, def: 15, critRate: 0.15 },
+      { unitId: "U03", name: "上杉謙信", type: "槍",   maxHp: 110, atk: 30, def: 18, critRate: 0.10 }
+    ];
+
+    // 兵種相性マスタ (M_TYPE_MATCH) ※VLOOKUPやJOINで引く倍率表
+    const M_TYPE_MATCH = {
+      "騎馬": { "弓": 1.5, "槍": 0.7, "騎馬": 1.0 },
+      "弓":   { "槍": 1.5, "騎馬": 0.7, "弓": 1.0 },
+      "槍":   { "騎馬": 1.5, "弓": 0.7, "槍": 1.0 }
+    };
+
+    // =====================================================================
+    // 【層2：状態データ層】 Oracle DB の「1レコード」に相当（将来のDB保存用伏線）
+    // =====================================================================
+    let battleState = {
+      turn: 1,
+      isFinished: false,
+      player: null, // { ...武将マスタのコピー, currentHp }
+      enemy: null,  // { ...武将マスタのコピー, currentHp }
+      logs: []
+    };
+
+    // =====================================================================
+    // 【層3：計算ロジック層】 Excel VBA の「純粋な計算関数」に相当（将来のAWS Lambda化用伏線）
+    // ※画面表示（HTML）を一切触らず、入力を受け取って計算結果だけを返す
+    // =====================================================================
+    function calcDamage(attacker, defender) {
+      // 1. 基本ダメージ = 攻撃 - (防御 * 0.5)
+      const baseDamage = attacker.atk - (defender.def * 0.5);
+
+      // 2. 3すくみ相性倍率の参照
+      const multiplier = M_TYPE_MATCH[attacker.type]?.[defender.type] ?? 1.0;
+
+      // 3. クリティカル判定（乱数 0.0〜1.0 が critRate 以下なら発動）
+      const isCritical = Math.random() <= attacker.critRate;
+      const critMultiplier = isCritical ? 1.5 : 1.0;
+
+      // 4. 最終ダメージ（小数点切り捨て、最低1ダメージ保証）
+      const rawDamage = baseDamage * multiplier * critMultiplier;
+      const finalDamage = Math.max(1, Math.floor(rawDamage));
+
+      return {
+        damage: finalDamage,
+        multiplier: multiplier,
+        isCritical: isCritical
+      };
+    }
+
+    // =====================================================================
+    // 【層4：画面制御・イベント層】 Excel VBA の「ボタン押下マクロ」に相当
+    // =====================================================================
+    const selectScreen = document.getElementById("select-screen");
+    const battleScreen = document.getElementById("battle-screen");
+    const logScreen = document.getElementById("log-screen");
+    const unitListEl = document.getElementById("unit-list");
+    const playerBoxEl = document.getElementById("player-box");
+    const enemyBoxEl = document.getElementById("enemy-box");
+    const turnLabelEl = document.getElementById("turn-label");
+    const battleLogEl = document.getElementById("battle-log");
+    const attackBtn = document.getElementById("attack-btn");
+    const resetBtn = document.getElementById("reset-btn");
+
+    // 初期画面：武将マスタから選択ボタンを自動生成
+    function initUnitSelection() {
+      unitListEl.innerHTML = "";
+      M_UNIT.forEach((unit) => {
+        const btn = document.createElement("button");
+        btn.className = "unit-btn";
+        btn.innerHTML = `
+          <div class="unit-name">${unit.name}<span class="badge">${unit.type}</span></div>
+          <div class="stats">HP:${unit.maxHp} / 攻:${unit.atk} / 防:${unit.def} / 会心:${Math.round(unit.critRate * 100)}%</div>
+        `;
+        btn.addEventListener("click", () => startBattle(unit.unitId));
+        unitListEl.appendChild(btn);
+      });
+    }
+
+    // バトル開始処理
+    function startBattle(selectedUnitId) {
+      const playerMaster = M_UNIT.find((u) => u.unitId === selectedUnitId);
+      const enemyMaster = M_UNIT[Math.floor(Math.random() * M_UNIT.length)];
+
+      // 状態データ（1レコード）を初期化
+      battleState = {
+        turn: 1,
+        isFinished: false,
+        player: { ...playerMaster, currentHp: playerMaster.maxHp },
+        enemy: { ...enemyMaster, currentHp: enemyMaster.maxHp },
+        logs: [`【開戦】${playerMaster.name}（${playerMaster.type}） vs 敵・${enemyMaster.name}（${enemyMaster.type}）！`]
+      };
+
+      selectScreen.classList.add("hidden");
+      battleScreen.classList.remove("hidden");
+      logScreen.classList.remove("hidden");
+      render();
+    }
+
+    // 「通常攻撃する」ボタン押下時の処理
+    function handleAttack() {
+      if (battleState.isFinished) return;
+
+      // 1. プレイヤーの攻撃
+      const pResult = calcDamage(battleState.player, battleState.enemy);
+      battleState.enemy.currentHp = Math.max(0, battleState.enemy.currentHp - pResult.damage);
+      battleState.logs.push(formatAttackLog("自軍", battleState.player.name, pResult));
+
+      if (battleState.enemy.currentHp <= 0) {
+        battleState.isFinished = true;
+        battleState.logs.push(`【勝利】敵・${battleState.enemy.name}を撃破した！`);
+        render();
+        return;
+      }
+
+      // 2. 敵の反撃
+      const eResult = calcDamage(battleState.enemy, battleState.player);
+      battleState.player.currentHp = Math.max(0, battleState.player.currentHp - eResult.damage);
+      battleState.logs.push(formatAttackLog("敵軍", battleState.enemy.name, eResult));
+
+      if (battleState.player.currentHp <= 0) {
+        battleState.isFinished = true;
+        battleState.logs.push(`【敗北】${battleState.player.name}は撤退した…`);
+        render();
+        return;
+      }
+
+      battleState.turn += 1;
+      render();
+    }
+
+    // ログ文面の整形
+    function formatAttackLog(side, name, result) {
+      const matchText = result.multiplier > 1 ? "（相性有利！）" : result.multiplier < 1 ? "（相性不利…）" : "";
+      const critText = result.isCritical ? " ★会心の一撃！" : "";
+      return `[T${battleState.turn}] ${side}・${name}の攻撃 → ${result.damage}ダメージ${matchText}${critText}`;
+    }
+
+    // 画面の再描画
+    function render() {
+      turnLabelEl.textContent = battleState.isFinished ? "決着" : `ターン ${battleState.turn}`;
+      playerBoxEl.innerHTML = renderFighterCard("自軍", battleState.player);
+      enemyBoxEl.innerHTML = renderFighterCard("敵軍", battleState.enemy);
+      attackBtn.disabled = battleState.isFinished;
+
+      battleLogEl.innerHTML = battleState.logs.map((line) => {
+        let cls = "log-line";
+        if (line.includes("会心の一撃")) cls += " log-crit";
+        if (line.includes("【勝利】")) cls += " log-win";
+        if (line.includes("【敗北】")) cls += " log-lose";
+        return `<div class="${cls}">${line}</div>`;
+      }).join("");
+      battleLogEl.scrollTop = battleLogEl.scrollHeight;
+    }
+
+    function renderFighterCard(label, unit) {
+      const hpPercent = Math.round((unit.currentHp / unit.maxHp) * 100);
+      const lowClass = hpPercent <= 30 ? "low" : "";
+      return `
+        <div style="font-size:0.75rem; color:#6b7280;">${label}</div>
+        <div class="unit-name">${unit.name}<span class="badge">${unit.type}</span></div>
+        <div class="hp-bar-bg"><div class="hp-bar ${lowClass}" style="width:${hpPercent}%"></div></div>
+        <div class="stats">HP: ${unit.currentHp} / ${unit.maxHp}（攻:${unit.atk} 防:${unit.def}）</div>
+      `;
+    }
+
+    // イベント登録
+    attackBtn.addEventListener("click", handleAttack);
+    resetBtn.addEventListener("click", () => {
+      battleScreen.classList.add("hidden");
+      logScreen.classList.add("hidden");
+      selectScreen.classList.remove("hidden");
+    });
+
+    // 起動
+    initUnitSelection();
+  </script>
+</body>
+</html>
